@@ -2,22 +2,23 @@ package com.padawinz.raft
 
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
 enum class Item(val label: String, val icon: String, val food: Float = 0f, val heat: Float = 0f) {
-    WOOD("Wood", "🌲"),
-    SCRAP("Scrap", "🔩"),
-    FISH("Raw fish", "🐟", food = 12f),
-    COOKED("Cooked fish", "🍢", food = 30f, heat = 4f),
-    OIL("Fish oil", "🛢️"),
-    SEED("Glow seed", "🌱"),
-    BERRY("Glow berry", "🍇", food = 18f, heat = 6f),
+    WOOD("Wood", "wood"),
+    SCRAP("Scrap", "scrap"),
+    FISH("Raw fish", "fish", food = 12f),
+    COOKED("Cooked fish", "cooked", food = 30f, heat = 4f),
+    OIL("Fish oil", "oil"),
+    SEED("Glow seed", "seed"),
+    BERRY("Glow berry", "berry", food = 18f, heat = 6f),
 }
 
-enum class Building(val label: String) { LANTERN("Lantern"), BRAZIER("Brazier"), PLOT("Crop plot"), HUT("Hut") }
+enum class Building(val label: String) { LANTERN("Lantern"), BRAZIER("Brazier"), PLOT("Crop plot"), HUT("Hut"), SAIL("Sail") }
 
 /** A raft tile. growth: -1 = empty plot, 0..1 growing, >= 1 ready to harvest. */
 class Tile(var building: Building? = null, var growth: Float = -1f)
@@ -55,6 +56,9 @@ class Tunables {
     var fishChance = 0.45f      // chance the hand button catches a fish
     var growTime = 60f          // seconds for a glow seed to ripen
     var lightRadius = 2.2f      // lantern light radius in tiles at full fuel
+    var walkSpeed = 2.5f        // character speed in tiles per second
+    var darkCold = 0.6f         // extra warmth drain per second when standing outside the light at night
+    var sailBoost = 0.5f        // each sail adds this much to debris rate and drift speed
     var godMode = false         // stats never drop
     var freeCraft = false       // crafting and building cost nothing
     var showGrid = false        // draw grid coordinates on tiles
@@ -82,6 +86,12 @@ class Game {
     var handCooldown = 0f
     var placing: Recipe? = null
     var message = ""
+    // the survivor: position in grid coords and the tile they walk to
+    var px = 1f
+    var py = 1f
+    var tx = 1
+    var ty = 1
+    val walking get() = abs(px - tx) > 0.01f || abs(py - ty) > 0.01f
     var messageTime = 0f
     private var warnTimer = 0f
 
@@ -100,7 +110,8 @@ class Game {
         clock = 40f; day = 1; dead = false; distance = 0f
         debris.clear(); spirit = null; tradedTonight = false
         hearts.fill(0); placing = null
-        say("Tap floating debris to hook it. ✋ to fish.")
+        px = 1f; py = 0f; tx = 1; ty = 0
+        say("Tap the raft to walk, debris to hook it, the hand to fish")
     }
 
     // ---- time ----
@@ -166,7 +177,16 @@ class Game {
         val wasNight = isNight
         clock += dt
         if (clock >= t.dayLength) { clock -= t.dayLength; day++ }
-        distance += dt * 0.02f
+        val sailMul = 1f + t.sailBoost * count(Building.SAIL)
+        distance += dt * 0.02f * sailMul
+
+        // walk toward the target tile
+        val ddx = tx - px; val ddy = ty - py
+        val len = hypot(ddx, ddy)
+        if (len > 0.001f) {
+            val step = min(len, t.walkSpeed * dt)
+            px += ddx / len * step; py += ddy / len * step
+        }
         if (!wasNight && isNight) onNightStart()
         if (wasNight && !isNight) onDawn()
 
@@ -177,6 +197,7 @@ class Game {
                 var drain = t.warmthDrain - 0.25f * count(Building.BRAZIER) - 0.35f * count(Building.HUT)
                 drain = max(0.15f, drain)
                 if (fuel <= 0) drain += 0.5f
+                if (!playerLit()) drain += t.darkCold
                 warmth -= drain * dt
                 fuel -= t.fuelDrain * dt
             } else {
@@ -195,9 +216,10 @@ class Game {
         warnTimer -= dt
         if (warnTimer <= 0) {
             when {
+                isNight && !playerLit() && warmth < 60 -> { say("It's cold in the dark. Walk back into the light"); warnTimer = 12f }
                 isNight && warmth < 25 -> { say("Getting cold, stay in the light"); warnTimer = 12f }
                 hunger < 20 -> { say("You're starving. Eat something from your Bag."); warnTimer = 12f }
-                isNight && fuel <= 0 -> { say("The lantern is out! Tap 🏮 to add fuel."); warnTimer = 12f }
+                isNight && fuel <= 0 -> { say("The lantern is out! Tap the lantern button to add fuel."); warnTimer = 12f }
             }
         }
 
@@ -208,7 +230,7 @@ class Game {
 
         // debris
         val b = bounds()
-        spawnTimer -= dt * t.debrisRate
+        spawnTimer -= dt * t.debrisRate * sailMul
         if (spawnTimer <= 0) {
             spawnTimer = 2.5f + rnd.nextFloat() * 2f
             val r = rnd.nextFloat()
@@ -224,7 +246,7 @@ class Game {
         val it = debris.iterator()
         while (it.hasNext()) {
             val d = it.next()
-            d.x += 0.45f * dt
+            d.x += 0.45f * dt * sailMul
             if (d.x > b[2] + 6) it.remove()
         }
     }
@@ -251,13 +273,13 @@ class Game {
     fun collect(d: Debris) {
         debris.remove(d)
         add(d.item, d.amount)
-        say("Hooked ${d.amount} ${d.item.icon} ${d.item.label}")
+        say("Hooked ${d.amount} ${d.item.label.lowercase()}")
     }
 
     fun fish() {
         if (handCooldown > 0 || dead) return
         handCooldown = 1.5f
-        if (rnd.nextFloat() < t.fishChance) { add(Item.FISH, 1); say("Caught a fish! 🐟") }
+        if (rnd.nextFloat() < t.fishChance) { add(Item.FISH, 1); say("Caught a fish!") }
         else say("Nothing bites…")
     }
 
@@ -275,7 +297,7 @@ class Game {
         add(item, -1)
         hunger = min(100f, hunger + item.food)
         warmth = min(100f, warmth + item.heat)
-        say("Ate ${item.icon} ${item.label}")
+        say("Ate ${item.label.lowercase()}")
     }
 
     fun canAfford(r: Recipe) = t.freeCraft || r.cost.all { has(it.first, it.second) }
@@ -292,7 +314,7 @@ class Game {
             return true
         }
         pay(r)
-        r.output?.let { add(it.first, it.second); say("Crafted ${it.second} ${it.first.icon} ${it.first.label}") }
+        r.output?.let { add(it.first, it.second); say("Crafted ${it.second} ${it.first.label.lowercase()}") }
         return false
     }
 
@@ -317,8 +339,13 @@ class Game {
         return true
     }
 
+    fun playerLit() = lights().any { dist(px, py, it[0], it[1]) <= it[2] * 0.8f }
+
+    fun walkTo(x: Int, y: Int) { if (tile(x, y) != null) { tx = x; ty = y } }
+
     fun tapTile(x: Int, y: Int) {
         val tl = tile(x, y) ?: return
+        walkTo(x, y)
         when (tl.building) {
             Building.PLOT -> when {
                 tl.growth < 0f -> if (has(Item.SEED, 1)) { add(Item.SEED, -1); tl.growth = 0f; say("Planted a glow seed") }
@@ -328,13 +355,14 @@ class Game {
                     val seed = rnd.nextFloat() < 0.6f
                     if (seed) add(Item.SEED, 1)
                     tl.growth = -1f
-                    say("Harvested 2 🍇" + if (seed) " and a 🌱" else "")
+                    say("Harvested 2 glow berries" + if (seed) " and a seed" else "")
                 }
                 else -> say("Growing… ${(tl.growth * 100).toInt()}%")
             }
             Building.LANTERN -> say("Lantern fuel ${fuel.toInt()}%")
             Building.BRAZIER -> say("A brazier: warms the night, lets you cook")
             Building.HUT -> say("A hut: keeps you warm at night")
+            Building.SAIL -> say("A sail: the raft drifts faster, more debris floats by")
             null -> {}
         }
     }
@@ -348,7 +376,7 @@ class Game {
         add(type.get.first, type.get.second)
         hearts[s.type] = min(5, hearts[s.type] + 1)
         tradedTonight = true
-        say("${type.name} gave you ${type.get.second} ${type.get.first.icon}")
+        say("${type.name} gave you ${type.get.second} ${type.get.first.label.lowercase()}")
         return true
     }
 
@@ -364,6 +392,7 @@ class Game {
         o.put("clock", clock.toDouble()); o.put("day", day); o.put("distance", distance.toDouble())
         o.put("inv", JSONArray(inv.toList()))
         o.put("hearts", JSONArray(hearts.toList()))
+        o.put("tx", tx); o.put("ty", ty)
         val ta = JSONArray()
         for ((k, tl) in tiles) ta.put(JSONArray(listOf(kx(k), ky(k), tl.building?.ordinal ?: -1, tl.growth.toDouble())))
         o.put("tiles", ta)
@@ -386,6 +415,9 @@ class Game {
                 tiles[key(a.getInt(0), a.getInt(1))] = Tile(if (b >= 0) Building.entries[b] else null, a.getDouble(3).toFloat())
             }
             if (tiles.isEmpty()) reset()
+            tx = o.optInt("tx", 1); ty = o.optInt("ty", 0)
+            if (tile(tx, ty) == null) { val k = tiles.keys.first(); tx = kx(k); ty = ky(k) }
+            px = tx.toFloat(); py = ty.toFloat()
             dead = health <= 0f
         } catch (e: Exception) {
             reset()
@@ -394,13 +426,14 @@ class Game {
 
     companion object {
         val RECIPES = listOf(
-            Recipe("Plank tile", "🟫", listOf(Item.WOOD to 2), "Grow the raft by one tile.", placesTile = true),
-            Recipe("Lantern", "🏮", listOf(Item.WOOD to 3, Item.SCRAP to 1, Item.OIL to 1), "More light: colour reaches further.", building = Building.LANTERN),
-            Recipe("Brazier", "🔥", listOf(Item.WOOD to 4, Item.SCRAP to 2), "Warms the night. Lets you cook fish.", building = Building.BRAZIER),
-            Recipe("Crop plot", "🌿", listOf(Item.WOOD to 3), "Plant glow seeds from the spirits.", building = Building.PLOT),
-            Recipe("Hut", "🏠", listOf(Item.WOOD to 8, Item.SCRAP to 3), "Shelter. Much less cold at night.", building = Building.HUT),
-            Recipe("Fish oil", "🛢️", listOf(Item.FISH to 2), "Press fish into lantern oil.", output = Item.OIL to 1),
-            Recipe("Cook fish", "🍢", listOf(Item.FISH to 1, Item.WOOD to 1), "Cooked fish fills you up more.", output = Item.COOKED to 1, needsBrazier = true),
+            Recipe("Plank tile", "plank", listOf(Item.WOOD to 2), "Grow the raft by one tile.", placesTile = true),
+            Recipe("Lantern", "lantern", listOf(Item.WOOD to 3, Item.SCRAP to 1, Item.OIL to 1), "More light: colour reaches further.", building = Building.LANTERN),
+            Recipe("Brazier", "brazier", listOf(Item.WOOD to 4, Item.SCRAP to 2), "Warms the night. Lets you cook fish.", building = Building.BRAZIER),
+            Recipe("Crop plot", "plot", listOf(Item.WOOD to 3), "Plant glow seeds from the spirits.", building = Building.PLOT),
+            Recipe("Hut", "hut", listOf(Item.WOOD to 8, Item.SCRAP to 3), "Shelter. Much less cold at night.", building = Building.HUT),
+            Recipe("Sail", "sail", listOf(Item.WOOD to 6, Item.SCRAP to 2), "Catch the wind: drift faster, more debris.", building = Building.SAIL),
+            Recipe("Fish oil", "oil", listOf(Item.FISH to 2), "Press fish into lantern oil.", output = Item.OIL to 1),
+            Recipe("Cook fish", "cooked", listOf(Item.FISH to 1, Item.WOOD to 1), "Cooked fish fills you up more.", output = Item.COOKED to 1, needsBrazier = true),
         )
 
         val SPIRITS = listOf(

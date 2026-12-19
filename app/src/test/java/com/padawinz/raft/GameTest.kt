@@ -33,7 +33,7 @@ class GameTest {
         g.inv[Item.SCRAP.ordinal] = 5
         g.craft(Game.RECIPES[2]); assertTrue(g.place(0, 0))
         g.inv[Item.FISH.ordinal] = 4
-        g.craft(Game.RECIPES[6])
+        g.craft(Game.RECIPES.first { it.name == "Cook fish" })
         assertEquals(1, g.inv[Item.COOKED.ordinal])
         // eat
         g.hunger = 10f; g.eat(Item.COOKED); assertEquals(40f, g.hunger, 0.01f)
@@ -85,6 +85,8 @@ class GameTest {
         game.tiles[game.key(3, 1)] = Tile(); game.tiles[game.key(3, 2)] = Tile()
         game.tile(0, 0)!!.building = Building.HUT
         game.tile(2, 0)!!.building = Building.BRAZIER
+        game.tile(2, 2)!!.building = Building.SAIL
+        game.walkTo(1, 2); game.handCooldown = 1f
         game.tile(0, 2)!!.building = Building.PLOT; game.tile(0, 2)!!.growth = 0.7f
         repeat(30) { game.update(0.1f) }
         shot("1-day")

@@ -29,7 +29,7 @@ import kotlin.reflect.KMutableProperty0
 class GameView(ctx: Context, private val game: Game, private val updater: Updater? = null) : View(ctx) {
 
     enum class Tab(val label: String, val icon: String) {
-        RAFT("Raft", "🛶"), CRAFT("Craft", "🔨"), MAP("Map", "🗺️"), SPIRITS("Spirits", "👻"), BAG("Bag", "🎒"), DEBUG("Debug", "🐞")
+        RAFT("Raft", "raft"), CRAFT("Craft", "hammer"), MAP("Map", "map"), SPIRITS("Spirits", "ghost"), BAG("Bag", "bag"), DEBUG("Debug", "bug")
     }
 
     private val d = resources.displayMetrics.density
@@ -135,8 +135,8 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
 
     private fun updateCamera(dt: Float) {
         val b = game.bounds()
-        val span = (b[2] - b[0]) + (b[3] - b[1]) + 6
-        val target = min(46 * d, width * 0.9f / span)
+        val span = (b[2] - b[0]) + (b[3] - b[1]) + 5
+        val target = min(60 * d, width * 0.9f / span)
         hw = if (hw == 0f) target else hw + (target - hw) * min(1f, dt * 4f)
         hh = hw / 2f
         val cx = (b[0] + b[2]) / 2f
@@ -194,12 +194,18 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
             val y = sy(db.x, db.y) + sin(time * 2 + db.bob) * 2 * d
             fill.color = 0x55111111
             c.drawOval(x - hw * 0.4f, y - hh * 0.1f, x + hw * 0.4f, y + hh * 0.5f, fill)
-            c.drawText(db.item.icon, x, y + hh * 0.2f, textP)
+            Icons.draw(c, db.item.icon, x, y, hw * 0.6f)
         }
 
         // raft tiles, back to front
         val keys = game.tiles.keys.sortedBy { game.kx(it) + game.ky(it) }
-        for (k in keys) drawTile(c, game.kx(k), game.ky(k), game.tiles[k]!!)
+        val playerDepth = game.px + game.py
+        var playerDrawn = false
+        for (k in keys) {
+            if (!playerDrawn && game.kx(k) + game.ky(k) > playerDepth + 0.5f) { drawPlayer(c); playerDrawn = true }
+            drawTile(c, game.kx(k), game.ky(k), game.tiles[k]!!)
+        }
+        if (!playerDrawn) drawPlayer(c)
 
         game.spirit?.let { s ->
             val x = sx(s.gx.toFloat(), s.gy.toFloat())
@@ -273,7 +279,62 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
                 val door = RectF(x - hw * 0.1f, r.bottom - hw * 0.3f, x + hw * 0.1f, r.bottom)
                 c.drawRect(door, fill); c.drawRect(door, stroke)
             }
+            Building.SAIL -> {
+                val top = y - hw * 2.1f
+                c.drawLine(x, y, x, top, stroke)
+                // flag
+                path.reset(); path.moveTo(x, top); path.lineTo(x + hw * 0.3f, top + hw * 0.08f); path.lineTo(x, top + hw * 0.16f); path.close()
+                fill.color = EMBER; c.drawPath(path, fill); c.drawPath(path, stroke)
+                // sail, bellied by the wind
+                val sway = sin(time * 1.5f) * hw * 0.05f
+                path.reset(); path.moveTo(x, top + hw * 0.25f)
+                path.quadTo(x + hw * 0.9f + sway, y - hw * 1.2f, x + hw * 0.1f, y - hw * 0.35f)
+                path.lineTo(x, y - hw * 0.35f); path.close()
+                fill.color = 0xFFF2EBD8.toInt(); c.drawPath(path, fill); c.drawPath(path, stroke)
+            }
             null -> {}
+        }
+    }
+
+    /** The survivor: ink outline, spiky hair, pale coat. Bobs while walking, holds a rod while fishing. */
+    private fun drawPlayer(c: Canvas) {
+        val x = sx(game.px, game.py)
+        val base = sy(game.px, game.py)
+        val s = hw * 0.5f
+        val bob = if (game.walking) abs(sin(time * 12f)) * 2.5f * d else 0f
+        val y = base - bob
+        // shadow
+        fill.color = 0x44111111
+        c.drawOval(x - s * 0.45f, base - s * 0.12f, x + s * 0.45f, base + s * 0.12f, fill)
+        // legs
+        val step = if (game.walking) sin(time * 12f) * s * 0.15f else 0f
+        c.drawLine(x - s * 0.15f, y - s * 0.5f, x - s * 0.18f + step, y, stroke)
+        c.drawLine(x + s * 0.15f, y - s * 0.5f, x + s * 0.18f - step, y, stroke)
+        // body
+        val body = RectF(x - s * 0.3f, y - s * 1.35f, x + s * 0.3f, y - s * 0.45f)
+        fill.color = PARCH; c.drawRoundRect(body, s * 0.15f, s * 0.15f, fill); c.drawRoundRect(body, s * 0.15f, s * 0.15f, stroke)
+        // head
+        val hy = y - s * 1.7f
+        fill.color = 0xFFF0E6D0.toInt(); c.drawCircle(x, hy, s * 0.36f, fill); c.drawCircle(x, hy, s * 0.36f, stroke)
+        // spiky hair
+        path.reset(); path.moveTo(x - s * 0.38f, hy - s * 0.05f)
+        for (i in 0..4) {
+            val hx = x - s * 0.38f + i * s * 0.19f
+            path.lineTo(hx + s * 0.05f, hy - s * 0.55f); path.lineTo(hx + s * 0.14f, hy - s * 0.22f)
+        }
+        path.lineTo(x + s * 0.38f, hy - s * 0.05f); path.close()
+        fill.color = INK; c.drawPath(path, fill)
+        c.drawCircle(x - s * 0.12f, hy + s * 0.05f, s * 0.05f, fill)
+        c.drawCircle(x + s * 0.12f, hy + s * 0.05f, s * 0.05f, fill)
+        // fishing rod and line while the hand button cools down
+        if (game.handCooldown > 0) {
+            val rx = x + s * 1.1f; val ry = y - s * 2.2f
+            c.drawLine(x + s * 0.3f, y - s * 0.9f, rx, ry, stroke)
+            stroke.strokeWidth = 1f * d
+            val bx = x + hw * 1.6f; val by = base + hh * 0.9f + sin(time * 6f) * 2 * d
+            c.drawLine(rx, ry, bx, by, stroke)
+            stroke.strokeWidth = 2f * d
+            fill.color = HEART; c.drawCircle(bx, by, 3 * d, fill); c.drawCircle(bx, by, 3 * d, stroke)
         }
     }
 
@@ -341,12 +402,12 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
         panel(c, card, PARCH)
         val tl = game.timeLabel()
         text(c, tl, card.left + 12 * d, card.top + 22 * d, 14f, INK, bold = true)
-        button(c, RectF(card.right - 40 * d, card.top + 6 * d, card.right - 8 * d, card.top + 30 * d), "🐞", PARCH2, size = 12f) {
-            tab = if (tab == Tab.DEBUG) Tab.RAFT else Tab.DEBUG
-        }
-        bar(c, "🍖", game.hunger, EMBER, card, 0)
-        bar(c, "❤️", game.health, HEART, card, 1)
-        bar(c, "🔥", game.warmth, 0xFFE0A030.toInt(), card, 2)
+        val bugR = RectF(card.right - 40 * d, card.top + 6 * d, card.right - 8 * d, card.top + 30 * d)
+        button(c, bugR, "", PARCH2, size = 12f) { tab = if (tab == Tab.DEBUG) Tab.RAFT else Tab.DEBUG }
+        Icons.draw(c, "bug", bugR.centerX(), bugR.centerY(), 18 * d)
+        bar(c, "meat", game.hunger, EMBER, card, 0)
+        bar(c, "heart", game.health, HEART, card, 1)
+        bar(c, "flame", game.warmth, 0xFFE0A030.toInt(), card, 2)
 
         // toast
         if (game.messageTime > 0 && game.message.isNotEmpty() && game.placing == null) {
@@ -367,7 +428,7 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
         // lantern button (fuel) and hand button (fish)
         val lx = 24 * d + 28 * d
         val ly = tabTop - 46 * d
-        circleButton(c, lx, ly, 26 * d, LANTERN, "🏮", 20f) { game.refuel() }
+        circleButton(c, lx, ly, 26 * d, LANTERN, "lantern", 30f) { game.refuel() }
         stroke.color = EMBER; stroke.strokeWidth = 4 * d
         c.drawArc(lx - 31 * d, ly - 31 * d, lx + 31 * d, ly + 31 * d, -90f, 360f * game.fuel / 100f, false, stroke)
         stroke.color = INK; stroke.strokeWidth = 2 * d
@@ -375,7 +436,7 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
 
         val hx = width - 24 * d - 34 * d
         val hy = tabTop - 50 * d
-        circleButton(c, hx, hy, 32 * d, MOSS, "✋", 26f) { game.fish() }
+        circleButton(c, hx, hy, 32 * d, MOSS, "hand", 38f) { game.fish() }
         if (game.handCooldown > 0) {
             fill.color = 0x88111111.toInt()
             c.drawArc(hx - 32 * d, hy - 32 * d, hx + 32 * d, hy + 32 * d, -90f, 360f * game.handCooldown / 1.5f, true, fill)
@@ -386,7 +447,7 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
     private fun bar(c: Canvas, icon: String, v: Float, color: Int, card: RectF, i: Int) {
         val shake = if (v < 25f) sin(time * 40f) * 1.5f * d else 0f
         val y = card.top + 40 * d + i * 17 * d
-        text(c, icon, card.left + 12 * d + shake, y + 4 * d, 11f, INK)
+        Icons.draw(c, icon, card.left + 19 * d + shake, y, 14 * d)
         val r = RectF(card.left + 34 * d + shake, y - 5 * d, card.right - 14 * d + shake, y + 4 * d)
         fill.color = 0xFFD8D0B8.toInt(); c.drawRoundRect(r, 5 * d, 5 * d, fill)
         val fr = RectF(r.left, r.top, r.left + r.width() * (v / 100f), r.bottom)
@@ -405,7 +466,7 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
         for ((i, t) in tabs.withIndex()) {
             val cell = RectF(i * w + 6 * d, top + 6 * d, (i + 1) * w - 6 * d, top + 58 * d)
             if (t == tab) { fill.color = LANTERN; c.drawRoundRect(cell, 10 * d, 10 * d, fill) }
-            text(c, t.icon, cell.centerX(), cell.top + 26 * d, 20f, INK, align = Paint.Align.CENTER)
+            Icons.draw(c, t.icon, cell.centerX(), cell.top + 20 * d, 24 * d)
             text(c, t.label, cell.centerX(), cell.top + 45 * d, 11f, INK, bold = true, align = Paint.Align.CENTER)
             hits.add(Hit(cell) { tab = if (tab == t && t != Tab.RAFT) Tab.RAFT else t })
         }
@@ -435,25 +496,27 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
             val cell = RectF(r.left + 16 * d + col * (cw + gap), y0 + row * (ch + gap), r.left + 16 * d + col * (cw + gap) + cw, y0 + row * (ch + gap) + ch)
             val ok = game.canAfford(rec) && game.brazierOk(rec)
             panel(c, cell, if (i == selRecipe) LANTERN else PARCH2, radius = 8f)
-            text(c, rec.icon, cell.centerX(), cell.top + 27 * d, 20f, if (ok) INK else 0x88111111.toInt(), align = Paint.Align.CENTER)
+            Icons.draw(c, rec.icon, cell.centerX(), cell.top + 21 * d, 26 * d, if (ok) 255 else 110)
             text(c, rec.name, cell.centerX(), cell.top + 47 * d, 11f, if (ok) INK else 0xFF777777.toInt(), bold = true, align = Paint.Align.CENTER)
             hits.add(Hit(cell) { selRecipe = i })
         }
         val rows = (Game.RECIPES.size + cols - 1) / cols
         y0 += rows * (ch + gap) + 4 * d
         val rec = Game.RECIPES[selRecipe]
-        text(c, "${rec.icon} ${rec.name}", r.left + 16 * d, y0 + 16 * d, 15f, INK, bold = true)
+        Icons.draw(c, rec.icon, r.left + 26 * d, y0 + 10 * d, 22 * d)
+        text(c, rec.name, r.left + 42 * d, y0 + 16 * d, 15f, INK, bold = true)
         text(c, rec.desc, r.left + 16 * d, y0 + 34 * d, 12f, 0xFF333333.toInt())
         var cx = r.left + 16 * d
         val missing = ArrayList<String>()
         for ((item, n) in rec.cost) {
             val have = game.inv[item.ordinal]
-            val label = "${item.icon} $have/$n"
+            val label = "$have/$n"
             textP.textSize = 12 * d; textP.typeface = Typeface.DEFAULT_BOLD
-            val w = textP.measureText(label) + 16 * d
+            val w = textP.measureText(label) + 36 * d
             val chip = RectF(cx, y0 + 44 * d, cx + w, y0 + 66 * d)
             panel(c, chip, PARCH2, radius = 6f)
-            text(c, label, chip.centerX(), chip.centerY() + 4 * d, 12f, INK, bold = true, align = Paint.Align.CENTER)
+            Icons.draw(c, item.icon, chip.left + 14 * d, chip.centerY(), 16 * d)
+            text(c, label, chip.left + 26 * d, chip.centerY() + 4 * d, 12f, INK, bold = true)
             if (have < n) {
                 missing.add(item.label.lowercase())
                 stroke.color = HEART; c.drawLine(chip.left + 6 * d, chip.bottom - 4 * d, chip.right - 6 * d, chip.bottom - 4 * d, stroke); stroke.color = INK
@@ -480,7 +543,7 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
         for (item in owned) {
             val row = RectF(r.left + 16 * d, y, r.right - 16 * d, y + 36 * d)
             panel(c, row, PARCH2, radius = 8f)
-            text(c, item.icon, row.left + 20 * d, row.centerY() + 6 * d, 17f, INK, align = Paint.Align.CENTER)
+            Icons.draw(c, item.icon, row.left + 20 * d, row.centerY(), 24 * d)
             text(c, item.label, row.left + 40 * d, row.centerY() + 5 * d, 13f, INK, bold = true)
             text(c, "× ${game.inv[item.ordinal]}", row.right - 92 * d, row.centerY() + 5 * d, 13f, INK, bold = true)
             if (item.food > 0) {
@@ -488,7 +551,7 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
             }
             y += 42 * d
         }
-        text(c, "Tip: tap 🏮 on the Raft tab to burn oil or wood in the lantern.", r.left + 16 * d, min(y + 18 * d, tabTop - 8 * d), 11f, 0xFF555555.toInt())
+        text(c, "Tip: the lantern button on the Raft tab burns oil or wood.", r.left + 16 * d, min(y + 18 * d, tabTop - 8 * d), 11f, 0xFF555555.toInt())
     }
 
     private fun drawSpirits(c: Canvas) {
@@ -502,14 +565,14 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
             for ((i, sp) in Game.SPIRITS.withIndex()) {
                 y += 24 * d
                 text(c, sp.name, left, y, 13f, INK)
-                text(c, hearts(game.hearts[i]), r.right - 16 * d, y, 13f, INK, align = Paint.Align.RIGHT)
+                hearts(c, game.hearts[i], r.right - 16 * d - 5 * 16 * d, y - 5 * d)
             }
             return
         }
         val type = Game.SPIRITS[s.type]
         drawGhost(c, r.right - 50 * d, r.top + 40 * d, 40 * d)
         text(c, type.name, left, r.top + 64 * d, 15f, INK, bold = true)
-        text(c, hearts(game.hearts[s.type]), left, r.top + 84 * d, 13f, INK)
+        hearts(c, game.hearts[s.type], left, r.top + 80 * d)
         var y = r.top + 110 * d
         for (line in wrap("\"${type.quote}\"", r.width() - 32 * d, 14f, serifItalic)) {
             text(c, line, left, y, 14f, 0xFF333333.toInt(), typeface = serifItalic)
@@ -521,13 +584,15 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
             val chip = RectF(cx, y, cx + 62 * d, y + 36 * d)
             panel(c, chip, PARCH2, radius = 6f)
             val have = game.inv[item.ordinal]
-            text(c, "${item.icon} $have/$n", chip.centerX(), chip.centerY() + 5 * d, 12f, if (have >= n) INK else HEART, bold = true, align = Paint.Align.CENTER)
+            Icons.draw(c, item.icon, chip.left + 16 * d, chip.centerY(), 22 * d)
+            text(c, "$have/$n", chip.left + 30 * d, chip.centerY() + 5 * d, 12f, if (have >= n) INK else HEART, bold = true)
             cx += 68 * d
         }
-        text(c, "→", cx + 6 * d, y + 24 * d, 18f, INK, bold = true)
+        Icons.draw(c, "arrow", cx + 12 * d, y + 18 * d, 18 * d)
         val out = RectF(cx + 28 * d, y, cx + 104 * d, y + 36 * d)
         panel(c, out, SPIRIT, radius = 6f)
-        text(c, "${type.get.first.icon} ×${type.get.second}", out.centerX(), out.centerY() + 5 * d, 12f, INK, bold = true, align = Paint.Align.CENTER)
+        Icons.draw(c, type.get.first.icon, out.left + 20 * d, out.centerY(), 22 * d)
+        text(c, "×${type.get.second}", out.left + 36 * d, out.centerY() + 5 * d, 12f, INK, bold = true)
         y += 50 * d
         val half = (r.width() - 40 * d) / 2
         button(c, RectF(left, y, left + half, y + 44 * d), "Not tonight", PARCH2, size = 14f) { tab = Tab.RAFT }
@@ -541,14 +606,17 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
         val left = r.left + 16 * d
         var y = r.top + 64 * d
         val lines = listOf(
-            "📅  Day ${game.day}" + if (game.isNight) " (night)" else "",
-            "🛶  ${game.tiles.size} tiles · ${game.count(Building.LANTERN)} lanterns",
-            "🏠  ${game.count(Building.HUT)} huts · ${game.count(Building.BRAZIER)} braziers · ${game.count(Building.PLOT)} plots",
-            "🌊  Drifted ${"%.1f".format(game.distance)} sea-miles",
-            "👻  ${game.hearts.count { it > 0 }} of ${Game.SPIRITS.size} spirits befriended",
-            "🗼  The lighthouse: ${max(0, 30 - game.day)} days away",
+            "moon" to "Day ${game.day}" + if (game.isNight) " (night)" else "",
+            "raft" to "${game.tiles.size} tiles · ${game.count(Building.LANTERN)} lanterns · ${game.count(Building.SAIL)} sails",
+            "hut" to "${game.count(Building.HUT)} huts · ${game.count(Building.BRAZIER)} braziers · ${game.count(Building.PLOT)} plots",
+            "wave" to "Drifted ${"%.1f".format(game.distance)} sea-miles",
+            "ghost" to "${game.hearts.count { it > 0 }} of ${Game.SPIRITS.size} spirits befriended",
+            "lighthouse" to "The lighthouse: ${max(0, 30 - game.day)} days away",
         )
-        for (l in lines) { text(c, l, left, y, 13f, INK); y += 28 * d }
+        for ((ic, l) in lines) {
+            Icons.draw(c, ic, left + 10 * d, y - 5 * d, 20 * d)
+            text(c, l, left + 30 * d, y, 13f, INK); y += 30 * d
+        }
     }
 
     private fun drawDebug(c: Canvas) {
@@ -621,6 +689,9 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
             Triple("Fish chance", t::fishChance, 0.05f),
             Triple("Crop grow time (s)", t::growTime, 10f),
             Triple("Light radius (tiles)", t::lightRadius, 0.2f),
+            Triple("Walk speed (tiles/s)", t::walkSpeed, 0.5f),
+            Triple("Cold outside light /s", t::darkCold, 0.1f),
+            Triple("Sail boost ×", t::sailBoost, 0.1f),
         )
         for ((label, prop, step) in rows) {
             text(c, label, left, y + 22 * d, 12f, INK)
@@ -648,6 +719,7 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
         t.warmthDrain = fresh.warmthDrain; t.warmthRegen = fresh.warmthRegen; t.fuelDrain = fresh.fuelDrain
         t.starveDamage = fresh.starveDamage; t.healRate = fresh.healRate; t.debrisRate = fresh.debrisRate
         t.fishChance = fresh.fishChance; t.growTime = fresh.growTime; t.lightRadius = fresh.lightRadius
+        t.walkSpeed = fresh.walkSpeed; t.darkCold = fresh.darkCold; t.sailBoost = fresh.sailBoost
         t.godMode = false; t.freeCraft = false; t.showGrid = false
     }
 
@@ -728,7 +800,7 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
         fill.color = color
         c.drawCircle(x, y, rad, fill)
         stroke.strokeWidth = 2.5f * d; c.drawCircle(x, y, rad, stroke); stroke.strokeWidth = 2f * d
-        text(c, icon, x, y + size * 0.36f * d, size, INK, align = Paint.Align.CENTER)
+        Icons.draw(c, icon, x, y, size * d)
         hits.add(Hit(RectF(x - rad, y - rad, x + rad, y + rad), fn))
     }
 
@@ -755,7 +827,9 @@ class GameView(ctx: Context, private val game: Game, private val updater: Update
         return out
     }
 
-    private fun hearts(n: Int) = "♥".repeat(n) + "♡".repeat(5 - n)
+    private fun hearts(c: Canvas, n: Int, x: Float, y: Float) {
+        for (i in 0 until 5) Icons.draw(c, if (i < n) "heart" else "heart_empty", x + 8 * d + i * 16 * d, y, 13 * d)
+    }
 
     private fun lerpColor(a: Int, b: Int, t: Float): Int {
         val tt = t.coerceIn(0f, 1f)
