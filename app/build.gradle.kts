@@ -11,8 +11,20 @@ android {
         applicationId = "com.padawinz.raft"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        // CI sets BUILD_NUMBER so every pushed build has a higher versionCode than the last.
+        val build = (System.getenv("BUILD_NUMBER") ?: "1").toInt()
+        versionCode = build
+        versionName = "0.1.$build"
+    }
+
+    // One shared key so CI builds can update an installed copy (debug-grade key, not for store releases).
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {

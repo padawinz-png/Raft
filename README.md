@@ -30,3 +30,9 @@ Requires JDK 17+ and the Android SDK (platform 35).
 - `Game.kt`: all state and rules (no Android UI).
 - `GameView.kt`: one custom View that draws the isometric raft, lighting, HUD, tabs and sheets on a Canvas and handles taps.
 - `MainActivity.kt`: hosts the view and saves/loads.
+
+## In-game updates
+
+Every push to the main development branch runs `.github/workflows/build.yml`, which builds the APK and publishes it as a GitHub release tagged `build-<versionCode>`. In the game, open 🐞 Debug and tap **Check for update**: it compares the latest release with the installed build, downloads the APK and opens Android's install prompt (the first time, Android asks you to allow installs from this app).
+
+All builds are signed with the committed `app/debug.keystore`, so each build can install over the last. It is a debug-grade key: fine for testing, not for a Play Store release.

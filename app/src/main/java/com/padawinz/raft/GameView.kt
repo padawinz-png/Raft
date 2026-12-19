@@ -26,7 +26,7 @@ import kotlin.random.Random
 import kotlin.reflect.KMutableProperty0
 
 @SuppressLint("ViewConstructor")
-class GameView(ctx: Context, private val game: Game) : View(ctx) {
+class GameView(ctx: Context, private val game: Game, private val updater: Updater? = null) : View(ctx) {
 
     enum class Tab(val label: String, val icon: String) {
         RAFT("Raft", "🛶"), CRAFT("Craft", "🔨"), MAP("Map", "🗺️"), SPIRITS("Spirits", "👻"), BAG("Bag", "🎒"), DEBUG("Debug", "🐞")
@@ -559,6 +559,16 @@ class GameView(ctx: Context, private val game: Game) : View(ctx) {
         val left = r.left + 16 * d
         val right = r.right - 16 * d
         var y = clip.top - debugScroll
+
+        // updates
+        updater?.let { u ->
+            text(c, "Version ${u.versionName} (build ${u.versionCode})", left, y + 22 * d, 13f, INK, bold = true)
+            button(c, RectF(right - 140 * d, y + 4 * d, right, y + 36 * d), if (u.busy) "Checking…" else "Check for update",
+                if (u.busy) GREYBTN else LANTERN, size = 12f, clip = clip) { u.check() }
+            y += 40 * d
+            if (u.status.isNotEmpty()) { text(c, u.status, left, y + 12 * d, 11f, 0xFF444444.toInt()); y += 22 * d }
+            y += 8 * d
+        }
 
         // quick actions
         val actions: List<Pair<String, () -> Unit>> = listOf(

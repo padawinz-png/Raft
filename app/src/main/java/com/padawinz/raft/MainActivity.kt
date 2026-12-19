@@ -13,7 +13,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs().getString(SAVE_KEY, null)?.let { game.load(it) }
-        view = GameView(this, game)
+        view = GameView(this, game, Updater(this))
         setContentView(view)
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
