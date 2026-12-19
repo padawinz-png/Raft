@@ -1,0 +1,32 @@
+# Ink & Lantern (Raft)
+
+A barebones Android survival raft game. Portrait, ink-drawn night world where colour only shows inside the lantern's light. UI follows design option 3A "App Tabs": a status card with three bars on top, five tabs at the bottom.
+
+## Core loop
+
+- **Hook debris**: tap wood, scrap and fish floating past the raft. ✋ fishes (cooldown, random catch).
+- **Survive**: hunger drains always, warmth drains at night. Health falls when either is empty. Game over at zero health.
+- **Lantern**: the 🏮 button burns oil (+50) or wood (+20). Lantern fuel drains at night; an empty lantern shrinks the light and makes nights colder.
+- **Craft** (tab): plank tiles (grow the raft), lanterns (more light), brazier (warmth, cooking), crop plot, hut (warmth), fish oil, cooked fish. Buildings are placed by tapping a glowing spot.
+- **Spirits** (tab): a spirit drifts onto the raft each night and offers one trade. Trades raise friendship hearts. Glow seeds from Mossy grow on crop plots into glow berries.
+- **Bag** (tab): eat food. **Map** (tab): raft stats.
+- The game saves when the app is paused.
+
+## Debug menu
+
+Tap 🐞 on the status card. It has quick actions (items, refill, skip to night/day, spawn spirit/debris, ripen crops, starve, kill, reset), toggles (god mode, free crafting, tile coordinates) and live tunables for every gameplay rate (time speed, day length, drains, fish chance, crop time, light radius...). Tunables live in `Tunables` in `Game.kt`.
+
+## Build
+
+Requires JDK 17+ and the Android SDK (platform 35).
+
+```
+./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest    # logic tests + Robolectric screenshots in app/build/screens
+```
+
+## Code
+
+- `Game.kt`: all state and rules (no Android UI).
+- `GameView.kt`: one custom View that draws the isometric raft, lighting, HUD, tabs and sheets on a Canvas and handles taps.
+- `MainActivity.kt`: hosts the view and saves/loads.
