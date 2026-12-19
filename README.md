@@ -1,6 +1,6 @@
-# Ink & Lantern (Raft)
+# Adrift
 
-A barebones Android survival raft game. Portrait, ink-drawn night world where colour only shows inside the lantern's light. UI follows design option 3A "App Tabs": a status card with three bars on top, five tabs at the bottom.
+Adrift: a barebones Android survival raft game in the "Ink & Lantern" art style. Portrait, ink-drawn night world where colour only shows inside the lantern's light. UI follows design option 3A "App Tabs": a status card with three bars on top, five tabs at the bottom.
 
 ## Core loop
 

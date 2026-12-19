@@ -28,8 +28,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ github.event.head_commit.message }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk ink-and-lantern.apk
-          gh release create "build-$BUILD_NUMBER" ink-and-lantern.apk \
+          cp app/build/outputs/apk/debug/app-debug.apk adrift.apk
+          gh release create "build-$BUILD_NUMBER" adrift.apk \
             --title "Build $BUILD_NUMBER" \
             --notes "${NOTES:-Manual build}" \
             --target "${{ github.sha }}" --latest
